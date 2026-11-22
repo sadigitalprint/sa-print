@@ -1958,6 +1958,10 @@ function sysB(){
   if(SY.mode==='local'&&SY.has)h+=`<div class="sum" style="border:1px solid var(--warn)">⚠ শেয়ার্ড ডাটাবেস পাওয়া যায়নি — তথ্য এখন শুধু এই ডিভাইসে সেভ হচ্ছে, অন্যজন দেখতে পাবেন না।</div>`;
   if(SY.err)h+=`<div class="sum" style="border:1px solid var(--warn)">⚠ ${esc(SY.err)}</div>`;
   if(SY.mode==='sync'&&SY.canW===false)h+=`<div class="sum" style="border:1px solid var(--warn)">⚠ আপনার লেখার অনুমতি নেই। মালিককে বলুন Share মেনুতে আপনাকে "Contributor" করতে।</div>`;
+  if(FULL&&SY.mode==='sync'&&(D.orders.length+D.purs.length+D.custs.length)>0){
+    const lb=D.meta&&D.meta.lastBackup,dy=lb?Math.floor((Date.now()-new Date(lb).getTime())/864e5):null;let sk=false;try{sk=sessionStorage.getItem('sa-bk-skip')===today()}catch(e){}
+    if(!sk&&(dy==null||dy>=7))h+=`<div class="sum" style="border:1px solid var(--mid)">💾 ${dy==null?'এখনো ব্যাকআপ নেওয়া হয়নি।':'শেষ ব্যাকআপ '+dy+' দিন আগে।'} নিরাপত্তার জন্য একটা ব্যাকআপ ফাইল নামিয়ে রাখুন। <button class="btn s" onclick="doBackup()">এখনই ব্যাকআপ নিন</button> <button class="btn s o" onclick="try{sessionStorage.setItem('sa-bk-skip',today())}catch(e){}render()">আজ নয়</button>${BK.msg&&!BK.good?'<br><small>'+esc(BK.msg)+'</small>':''}</div>`;
+  }
   return h;
 }
 function syOnSnap(col,snap){
