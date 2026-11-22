@@ -55,8 +55,14 @@ function showSetup(msg){show(head()+'<p style="margin-top:14px"><b>সেটআ�
 /* ---------- অ্যাপ চালু ---------- */
 function tryBoot(){if(started&&typeof window.SA_BOOT==='function'&&!window.SA_BOOTED){window.SA_BOOTED=true;window.SA_BOOT()}}
 window.SA_APPREADY=tryBoot;
+var LSK='sa-order-delivery-v1',LASTK='sa-last-uid';
+function wipeLocal(){try{localStorage.removeItem(LSK);localStorage.removeItem(LASTK)}catch(e){}}
 async function onAuth(u){
-  if(!u){ME.user=null;window.SA_BOOTED=false;if(started){location.reload();return}showLogin();return}
+  if(!u){ME.user=null;window.SA_BOOTED=false;wipeLocal();if(started){location.reload();return}showLogin();return}
+  /* একই ব্রাউজারে আগে অন্য কেউ ঢুকে থাকলে তার জমা করা তথ্য (যেমন মালিকের গোপন হিসাব) সরিয়ে নতুন করে শুরু */
+  try{var lu=localStorage.getItem(LASTK);
+    if(lu&&lu!==u.uid){localStorage.removeItem(LSK);localStorage.setItem(LASTK,u.uid);location.reload();return}
+    localStorage.setItem(LASTK,u.uid)}catch(e){}
   show(head()+'<p style="margin-top:14px">লোড হচ্ছে…</p>');
   try{
     var d=await fs.doc('roles/'+u.uid).get();

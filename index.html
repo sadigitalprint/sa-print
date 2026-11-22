@@ -971,6 +971,7 @@ function parseBackup(txt){
   render();
 }
 function restoreYes(){
+  if(!FULL){BK.pending=null;BK.msg='শুধু মালিক ব্যাকআপ থেকে ফিরিয়ে আনতে পারবেন।';BK.good=false;render();return}
   const base=DEF(),src=BK.pending.data;
   for(const k in base){if(k in src&&typeof base[k]===typeof src[k]&&Array.isArray(base[k])===Array.isArray(src[k]))base[k]=src[k]}
   D=base;BK={pending:null,msg:'ফিরিয়ে আনা হয়েছে।',good:true,text:''};
@@ -978,10 +979,11 @@ function restoreYes(){
   save();render();
 }
 function bakView0(){
+  if(!FULL)return `<div class="card"><h2>ব্যাকআপ</h2><p class="note">ব্যাকআপ নেওয়া ও ফিরিয়ে আনার কাজ শুধু মালিক করতে পারেন। (ভুল ব্যাকআপ ফিরিয়ে আনলে সবার সব তথ্য বদলে যায়, তাই ম্যানেজারের জন্য বন্ধ রাখা হয়েছে।)</p></div>`;
   const lb=D.meta&&D.meta.lastBackup,p=BK.pending;
   const cnt=[['অর্ডার',D.orders.length],['ডেলিভারি',D.dels.length],['কাস্টমার',D.custs.length],['ক্রয়',D.purs.length],['সাপ্লায়ার',D.sups.length],['ব্যবহার',D.uses.length]];
   return `<div class="stats">${cnt.slice(0,4).map(c=>`<div class="stat"><b>${c[1]}</b><span>${c[0]}</span></div>`).join('')}</div>
-  <div class="card"><h2>ব্যাকআপ নিন</h2><p class="note">সব তথ্যের (অর্ডার, ডেলিভারি, কাস্টমার, ক্রয়, সাপ্লায়ার, স্টক, জমা ও পেমেন্ট) একটা ফাইল সেভ হবে। এখন তথ্য শুধু এই ব্রাউজারে জমা থাকে, ব্রাউজারের তথ্য মুছলে সব হারিয়ে যাবে। তাই নিয়মিত ব্যাকআপ রাখুন।</p>
+  <div class="card"><h2>ব্যাকআপ নিন</h2><p class="note">সব তথ্যের (অর্ডার, ডেলিভারি, কাস্টমার, ক্রয়, সাপ্লায়ার, স্টক, জমা ও পেমেন্ট) একটা ফাইল সেভ হবে। তথ্য অনলাইন ডাটাবেসে থাকে, তবু নিজের কাছে নিয়মিত (যেমন সপ্তাহে একবার) একটা ব্যাকআপ ফাইল রাখুন, যাতে ভুলে কিছু মুছে গেলে ফিরিয়ে আনা যায়।</p>
   <div class="sum">শেষ ব্যাকআপ: <b>${lb?esc(new Date(lb).toLocaleString('en-GB')):'এখনো নেওয়া হয়নি'}</b></div>
   <p class="msg" style="${BK.good?'color:var(--ok)':''}">${esc(BK.msg)}</p>
   <div class="btns"><button class="btn g" onclick="doBackup()">ব্যাকআপ ফাইল সেভ করুন</button></div>
@@ -1989,6 +1991,7 @@ async function boot(){
   if(!db){clearTimeout(to);SY.mode='local';FULL=true;autoRec();render();return}
   SY.db=db;SY.us=us;
   try{FULL=us?!!((await us.isOwner())||(await us.canEdit())):false}catch(e){FULL=false}
+  if(!FULL){try{const b0=DEF();PRIVK.forEach(k=>{if(k in b0)D[k]=b0[k]});D.cash=D.cash.filter(e=>!isPC(e));lsSave()}catch(e){}}
   try{SY.uid=us&&us.id?await us.id():null}catch(e){}
   try{SY.canW=us&&us.can?await us.can('data.write'):null}catch(e){}
   const er=c=>e=>{SY.err='ডাটাবেস থেকে তথ্য আনা যায়নি ('+c+': '+((e&&e.message)||'')+')';SY.mode=SY.ready?SY.mode:'local';render()};
