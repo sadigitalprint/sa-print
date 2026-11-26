@@ -1054,7 +1054,7 @@ function ledEntries(n){
   const c=D.custs.find(x=>x.name===n),L=[];
   if(c&&+c.open>0)L.push({date:'',k:-1,t:'পুরনো বকেয়া (শুরুর হিসাব)',b:+c.open,p:0});
   D.bills.filter(b=>b.party===n).forEach(b=>{const cs=[...new Set(b.items.map(i=>i.cno).filter(Boolean))];L.push({date:b.date,k:0,t:'বিল #'+b.no+(cs.length?' (চালান '+cs.join(', ')+')':''),b:bTot(b),p:0})});
-  D.pays.filter(p=>p.cust===n).forEach(p=>L.push({date:p.date,k:1,t:'জমা'+(p.bill?' (বিল #'+p.bill+')':'')+(p.note?': '+p.note:''),b:0,p:+p.amount||0}));
+  D.pays.filter(p=>p.cust===n).forEach(p=>L.push({date:p.date,k:1,t:(p.at!=null&&!p.bill&&p.note)?p.note:'জমা'+(p.bill?' (বিল #'+p.bill+')':'')+(p.note?': '+p.note:''),b:0,p:+p.amount||0}));
   return L.sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:a.k-b.k);
 }
 
@@ -1084,10 +1084,10 @@ function paper(t,d,pr){
   if(t==='c')return hd('DELIVERY CHALLAN',`<div>চালান নং: <b>${d.no}</b></div><div>তারিখ: ${fdt(d.date)}</div><div>লট নং: ${esc(d.lot||'—')}</div>`)+bt('Delivered to','')+
     `<table><tr><th>#</th><th>বিবরণ</th><th class="n">পরিমাণ</th></tr>${d.lines.length?d.lines.map((x,i)=>`<tr><td>${i+1}</td><td>${esc(x.d)}</td><td class="n">${fq(x.q)} ${esc(x.u)}</td></tr>`).join(''):'<tr><td colspan="3" style="text-align:center;color:#888">মালামাল বাছুন</td></tr>'}</table>
     <div class="nb">মালামাল ঠিকঠাক বুঝে পেলাম। (চালানে দাম লেখা থাকে না)${d.note?' · '+esc(d.note):''}</div><div class="pf"><div>গ্রহণকারী (Received by)</div><p>${esc(S.tag)}</p><div>অনুমোদিত স্বাক্ষর</div></div>`;
-  const tt=bTot(d),pd=bPaid(d),dd=tt-pd,pv=prevDue(d);
+  const tt=bTot(d),pd=bPaid(d),dd=tt-pd,pv=prevDue(d),oR=d._old!=null?d._old:sm(D.pays.filter(p=>p.cust===d.party&&p.at!=null&&String(p.at)===String(d.no)&&!p.bill),x=>+x.amount||0),pv4=d._old!=null?pv:Math.round((pv+oR)*100)/100;
   return hd('BILL',`<div>বিল নং: <b>${d.no}</b></div><div>তারিখ: ${fdt(d.date)}</div>`)+bt('Bill to',`<span class="stamp ${dd<=0&&tt>0?'ok':pd>0?'wn':'er'}">${dd<=0&&tt>0?'PAID':pd>0?'PARTIAL':'UNPAID'}</span>`)+
     `<table><tr><th>#</th><th>বিবরণ</th><th>চালান</th><th class="n">পরিমাণ</th><th class="n">রেট</th><th class="n">টাকা</th></tr>${d.items.length?d.items.map((x,i)=>`<tr><td>${i+1}</td><td>${esc(x.d)}</td><td>${x.cno||''}</td><td class="n">${fq(x.q)} ${esc(x.u)}</td><td class="n">${fq(x.r)}</td><td class="n">${fq(x.q*x.r)}</td></tr>`).join(''):'<tr><td colspan="6" style="text-align:center;color:#888">চালান বাছুন</td></tr>'}</table>
-    <div class="tt"><div><small>কথায়</small>${words(tt)||'—'}</div><div class="tb"><div><span>সাব-টোটাল</span><span>${fq(bSub(d))}</span></div>${+d.disc?`<div><span>ডিসকাউন্ট</span><span>− ${fq(d.disc)}</span></div>`:''}<div class="g"><span>মোট</span><span>${fq(tt)}</span></div><div><span>জমা</span><span>${fq(pd)}</span></div><div class="${pv?'':'d'}"><span>এই বিলের বাকি</span><span>${fq(dd)}</span></div>${pv?`<div><span>${pv>0?'আগের বাকি (Previous Due)':'আগের অগ্রিম (Advance)'}</span><span>${pv>0?'':'− '}${fq(Math.abs(pv))}</span></div><div class="d"><span>সর্বমোট বাকি</span><span>${fq(dd+pv)}</span></div>`:''}</div></div><div class="pf"><div>গ্রহণকারী (Received by)</div><p>ধন্যবাদ · ${esc(S.tag)}</p><div>অনুমোদিত স্বাক্ষর</div></div>`;
+    <div class="tt"><div><small>কথায়</small>${words(tt)||'—'}</div><div class="tb"><div><span>সাব-টোটাল</span><span>${fq(bSub(d))}</span></div>${+d.disc?`<div><span>ডিসকাউন্ট</span><span>− ${fq(d.disc)}</span></div>`:''}<div class="g"><span>মোট</span><span>${fq(tt)}</span></div><div><span>জমা</span><span>${fq(pd)}</span></div><div class="${(pv||oR)?'':'d'}"><span>এই বিলের বাকি</span><span>${fq(dd)}</span></div>${(pv||oR)?`<div><span>${pv4>0?'আগের বাকি (Previous Due)':'আগের অগ্রিম (Advance)'}</span><span>${pv4>0?'':'− '}${fq(Math.abs(pv4))}</span></div>${oR>0?`<div><span>আজকের জমা (আগের বাকিতে)</span><span>− ${fq(oR)}</span></div>`:''}<div class="d"><span>সর্বমোট বাকি</span><span>${fq(dd+pv4-oR)}</span></div>`:''}</div></div><div class="pf"><div>গ্রহণকারী (Received by)</div><p>ধন্যবাদ · ${esc(S.tag)}</p><div>অনুমোদিত স্বাক্ষর</div></div>`;
 }
 const docOf=(t,no)=>(t==='q'?D.quotes:t==='c'?D.chals:D.bills).find(x=>x.no===no);
 const docName=(t,no)=>(t==='q'?'কোটেশন Q-':t==='c'?'চালান ':'বিল ')+no;
@@ -1116,7 +1116,7 @@ function delDoc(t,no){
   const d=docOf(t,no);DELD=null;
   if(t==='q')D.quotes=D.quotes.filter(x=>x.no!==no);
   if(t==='c'){if(d.bill){BM='এই চালানের বিল হয়ে গেছে। আগে বিল #'+d.bill+' মুছুন বা এডিট করে চালানটা বাদ দিন।';render();return}D.dels.forEach(x=>{if(x.ch===no)x.ch=null});D.chals=D.chals.filter(x=>x.no!==no)}
-  if(t==='b'){D.chals.forEach(c=>{if(c.bill===no)c.bill=null});D.pays.forEach(p=>{if(p.bill===no)p.bill=null});D.bills=D.bills.filter(x=>x.no!==no)}
+  if(t==='b'){D.chals.forEach(c=>{if(c.bill===no)c.bill=null});D.pays.forEach(p=>{if(p.bill===no)p.bill=null;if(p.at===no)delete p.at});D.bills=D.bills.filter(x=>x.no!==no)}
   resetB();save();render();
 }
 
@@ -1203,11 +1203,11 @@ const undel=party=>dRows(party).filter(r=>!r.d.ch);
 const pendOrders=party=>D.orders.filter(o=>o.cust===party&&status(o)[1]!=='c');
 const goDeliver=id=>{resetB();T='orders';startDeliver(id)};
 const pendBox=party=>{const L=pendOrders(party);return L.length?`<p class="note" style="margin:8px 0 4px">এই পার্টির ডেলিভারি বাকি অর্ডার (আগে ডেলিভারি দিলে এখানে আসবে):</p>${L.map(o=>`<div class="li"><span>${esc(lineDesc(o))} — বাকি ${n2(Math.max(o.qty-delivered(o.id),0))} ${esc(o.unit||'')}</span><button class="btn s g" onclick="goDeliver(${o.id})">ডেলিভারি দিন</button></div>`).join('')}`:'<p class="note" style="margin:8px 0 0">এই পার্টির কোনো অর্ডারও নেই। আগে "অর্ডার" মেনুতে অর্ডার লিখুন।</p>'};
-function newB(party,pre){resetB();const S=SET();DRB={no:null,party:party||'',date:today(),sel:{},dsel:{},rate:{},disc:'',adv:'',man:[]};if(party)bInit(pre);T='bills';render()}
+function newB(party,pre){resetB();const S=SET();DRB={no:null,party:party||'',date:today(),sel:{},dsel:{},rate:{},disc:'',adv:'',jm:'',man:[]};if(party)bInit(pre);T='bills';render()}
 function bInit(pre){DRB.sel={};DRB.dsel={};DRB.rate={};
   D.chals.filter(c=>c.party===DRB.party&&(!c.bill||c.bill===DRB.no)).forEach(c=>{DRB.sel[c.no]=pre?c.no===pre:true;c.lines.forEach((l,i)=>{const r=ordRate(l.oid);if(r!=='')DRB.rate[c.no+'-'+i]=r})});
   undel(DRB.party).forEach(r=>{DRB.dsel[r.d.id]=!pre;const x=ordRate(r.o.id);if(x!=='')DRB.rate['d'+r.d.id]=x})}
-function editB(no){const b=docOf('b',no);resetB();DRB={no,party:b.party,date:b.date,sel:{},dsel:{},rate:{},disc:b.disc||'',adv:'',man:b.items.filter(x=>!x.cno).map(x=>({d:x.d,q:x.q,u:x.u,r:x.r}))};
+function editB(no){const b=docOf('b',no);resetB();DRB={no,party:b.party,date:b.date,sel:{},dsel:{},rate:{},disc:b.disc||'',adv:'',jm:'',man:b.items.filter(x=>!x.cno).map(x=>({d:x.d,q:x.q,u:x.u,r:x.r}))};
   b.items.forEach(x=>{if(x.cno)DRB.sel[x.cno]=true});
   D.chals.filter(c=>c.party===b.party&&!c.bill).forEach(c=>c.lines.forEach((l,i)=>{const r=ordRate(l.oid);if(r!=='')DRB.rate[c.no+'-'+i]=r}));
   D.chals.filter(c=>c.bill===no).forEach(c=>c.lines.forEach((l,i)=>{const it=b.items.find(x=>x.cno===c.no&&x.d===l.d&&x.q===l.q);if(it)DRB.rate[c.no+'-'+i]=it.r}));
@@ -1216,20 +1216,29 @@ const bDoc=()=>{const items=[];
   D.chals.filter(c=>c.party===DRB.party&&(!c.bill||c.bill===DRB.no)&&DRB.sel[c.no]).forEach(c=>c.lines.forEach((l,i)=>items.push({d:l.d,q:l.q,u:l.u,r:+DRB.rate[c.no+'-'+i]||0,cno:c.no})));
   if(DRB.party)undel(DRB.party).forEach(r=>{if(DRB.dsel[r.d.id])items.push({d:lineDesc(r.o),q:+r.d.qty,u:r.o.unit||'',r:+DRB.rate['d'+r.d.id]||0,did:r.d.id,oid:r.o.id})});
   (DRB.man||[]).forEach(x=>{if(x.d&&+x.q>0)items.push({d:x.d,q:+x.q,u:x.u,r:+x.r||0})});
-  const b={no:DRB.no||nextNo(D.bills,'nextB'),date:DRB.date,party:DRB.party,items,disc:+DRB.disc||0};if(DRB.no)b._paid=null;else b._paid=Math.min(+DRB.adv||0,bTot(b));return b};
-function pvB(){const e=$('#np');if(!e)return;const b=bDoc();e.innerHTML=paper('b',b);const s=$('#bsum');if(s){const pd=DRB.no?bPaid(docOf('b',DRB.no)):bPaid(b),pre=DRB.party?billed(DRB.party)-paidOf(DRB.party):0;s.innerHTML=`<div>সাব-টোটাল: <b>${tk(bSub(b))}</b> ${b.disc?'· ছাড় '+tk(b.disc):''}</div><div>এই বিলের মোট: <b>${tk(bTot(b))}</b> · জমা ${tk(pd)} · বাকি <b>${tk(bTot(b)-pd)}</b></div>${DRB.party?`<div class="mutedp">আগের বাকি ${tk(prevDue(b))} — এই বিল শেষে সর্বমোট বাকি ${tk(prevDue(b)+bTot(b)-pd)} (বিলের কাগজে ছাপা হয়)</div>`:''}`}}
+  const b={no:DRB.no||nextNo(D.bills,'nextB'),date:DRB.date,party:DRB.party,items,disc:+DRB.disc||0};if(DRB.no)b._paid=null;else{
+    /* অগ্রিম জমা = এই বিলে ধরা। জমা = আজ পার্টি যা দিল: আগে পুরনো বাকি কাটবে, বাকিটা এই বিলে */
+    const tt=bTot(b),adv=Math.min(Math.max(+DRB.adv||0,0),tt),jm=Math.max(+DRB.jm||0,0),pv0=DRB.party?prevDue(b):0,old=Math.min(jm,Math.max(pv0,0)),tb=Math.max(Math.min(jm-old,tt-adv),0);
+    b._adv=adv;b._jm=jm;b._pv0=pv0;b._old=Math.round(old*100)/100;b._tb=Math.round(tb*100)/100;b._paid=Math.round((adv+b._tb)*100)/100}
+  return b};
+function pvB(){const e=$('#np');if(!e)return;const b=bDoc();e.innerHTML=paper('b',b);const s=$('#bsum');if(s){const pd=DRB.no?bPaid(docOf('b',DRB.no)):bPaid(b),old=DRB.no?0:(b._old||0),pv=DRB.no?prevDue(b):(b._pv0||0),over=DRB.no?0:Math.max((b._jm||0)-(b._old||0)-(b._tb||0),0),mx=Math.max(pv,0)+Math.max(bTot(b)-(b._adv||0),0);s.innerHTML=`<div>সাব-টোটাল: <b>${tk(bSub(b))}</b> ${b.disc?'· ছাড় '+tk(b.disc):''}</div><div>এই বিলের মোট: <b>${tk(bTot(b))}</b> · জমা ${tk(pd)} · বাকি <b>${tk(bTot(b)-pd)}</b></div>${DRB.party?`<div class="mutedp">আগের বাকি ${tk(pv)}${old>0?' − আজকের জমা (আগের বাকিতে) '+tk(old):''} — এই বিল শেষে সর্বমোট বাকি <b>${tk(pv+bTot(b)-pd-old)}</b> (বিলের কাগজে ছাপা হয়)</div>`:''}${over>0?`<div style="color:var(--bad,#c0392b)">⚠ জমা বেশি হয়ে গেছে। সর্বোচ্চ ${tk(mx)} নেওয়া যাবে।</div>`:''}`}}
 function saveB(){
   const m=$('#bm'),b=bDoc();
   if(!b.party){m.textContent='পার্টি বাছুন।';return}
   if(!b.items.length){m.textContent='অন্তত একটা চালান, ডেলিভারি বা অতিরিক্ত লাইন বাছুন।';return}
   if(b.items.some(x=>!x.r)){m.textContent='সব লাইনে রেট দিন।';return}
   if(b.disc>bSub(b)){m.textContent='ডিসকাউন্ট মোটের চেয়ে বেশি।';return}
-  const adv=b._paid;delete b._paid;let no=DRB.no;
+  const adv=b._adv||0,tb=b._tb||0,old=b._old||0;
+  if(!DRB.no&&(b._jm||0)-old-tb>0.005){m.textContent='জমা মোট বাকির চেয়ে বেশি। সর্বোচ্চ '+tk(Math.max(b._pv0,0)+Math.max(bTot(b)-adv,0))+' নেওয়া যাবে।';return}
+  ['_paid','_adv','_jm','_pv0','_old','_tb'].forEach(k=>delete b[k]);let no=DRB.no;
   const nd=b.items.filter(x=>x.did);
   if(nd.length){const cn=nextNo(D.chals,'nextC');D.chals.push({no:cn,date:b.date,party:b.party,lot:(D.orders.find(o=>o.id===nd[0].oid)||{}).lot||'',note:'',lines:nd.map(x=>({d:x.d,q:x.q,u:x.u,did:x.did,oid:x.oid})),bill:null});nd.forEach(x=>{const dd=D.dels.find(y=>y.id===x.did);if(dd)dd.ch=cn;x.cno=cn;delete x.did;delete x.oid})}
   if(no){D.chals.forEach(c=>{if(c.bill===no)c.bill=null});Object.assign(docOf('b',no),b)}else{D.bills.push(b);no=b.no}
   [...new Set(b.items.map(x=>x.cno).filter(Boolean))].forEach(n=>{docOf('c',n).bill=no});
-  if(!DRB.no&&adv>0)D.pays.unshift({id:D.pseq++,cust:b.party,date:b.date,amount:adv,note:'অগ্রিম',bill:no,method:DRB.advm||'cash'});
+  if(!DRB.no){const mt=DRB.advm||'cash';
+    if(old>0)D.pays.unshift({id:D.pseq++,cust:b.party,date:b.date,amount:old,note:'জমা (বিল #'+no+' এর সময়, আগের বাকিতে)',at:no,method:mt});
+    if(tb>0)D.pays.unshift({id:D.pseq++,cust:b.party,date:b.date,amount:tb,note:'জমা',bill:no,method:mt});
+    if(adv>0)D.pays.unshift({id:D.pseq++,cust:b.party,date:b.date,amount:adv,note:'অগ্রিম',bill:no,method:mt})}
   syncParties();save();open_('b',no);
 }
 function bForm(){
@@ -1243,7 +1252,7 @@ function bForm(){
   ${d.party&&!C.length&&!U.length?`<p class="note" style="margin:0">এই পার্টির বিল করার মতো কোনো ডেলিভারি বা চালান নেই।</p>${pendBox(d.party)}`:''}
   ${d.party?`<h3>অতিরিক্ত লাইন (ঐচ্ছিক)</h3>${d.man.map((x,i)=>`<div class="ln r"><input placeholder="বিবরণ" value="${esc(x.d)}" oninput="DRB.man[${i}].d=this.value;pvB()"><input type="number" min="0" step="any" placeholder="পরিমাণ" value="${esc(x.q)}" oninput="DRB.man[${i}].q=this.value;pvB()"><select onchange="DRB.man[${i}].u=this.value;pvB()">${unitOpts(x.u)}</select><input type="number" min="0" step="any" placeholder="রেট" value="${esc(x.r)}" oninput="DRB.man[${i}].r=this.value;pvB()"></div>`).join('')}<div class="btns"><button class="btn s o" onclick="DRB.man.push({d:'',q:'',u:D.units[0]||'',r:''});render()">+ লাইন যোগ</button>${d.man.length?`<button class="btn s d" onclick="DRB.man.pop();render()">শেষ লাইন বাদ</button>`:''}</div>`:''}
   <p class="note" style="margin-top:8px">অর্ডারে রেট লিখলে বা কোটেশন থেকে এলে রেট নিজে বসে যায়। না থাকলে ঘর ফাঁকা থাকবে, হাতে লিখুন।</p></div>
-  <div class="card fl"><h2>ছাড়${d.no?'':' ও অগ্রিম'}</h2><label><span>ডিসকাউন্ট (৳) :</span><input type="number" min="0" step="any" value="${esc(d.disc)}" oninput="DRB.disc=this.value;pvB()"></label>${d.no?'<p class="note">জমা এডিট করতে বিলের পাতার "জমা নিন" বা "হিসাব" মেনু ব্যবহার করুন।</p>':`<label><span>অগ্রিম জমা (৳) :</span><input type="number" min="0" step="any" value="${esc(d.adv)}" oninput="DRB.adv=this.value;pvB()"></label><label><span>অগ্রিম কোন মাধ্যমে :</span>${metSel(d.advm||'cash',"DRB.advm=this.value")}</label>`}
+  <div class="card fl"><h2>ছাড়${d.no?'':' ও জমা'}</h2><label><span>ডিসকাউন্ট (৳) :</span><input type="number" min="0" step="any" value="${esc(d.disc)}" oninput="DRB.disc=this.value;pvB()"></label>${d.no?'<p class="note">জমা এডিট করতে বিলের পাতার "জমা নিন" বা "হিসাব" মেনু ব্যবহার করুন।</p>':`<label><span>অগ্রিম জমা (৳) :</span><input type="number" min="0" step="any" value="${esc(d.adv)}" oninput="DRB.adv=this.value;pvB()"></label><label><span>জমা (৳) :</span><input type="number" min="0" step="any" value="${esc(d.jm)}" oninput="DRB.jm=this.value;pvB()"></label><p class="note" style="margin:0 0 6px"><b>অগ্রিম জমা:</b> এই বিলের জন্য সরাসরি নেওয়া টাকা (এই বিলে কাটবে)। <b>জমা:</b> পার্টি আজ যা দিল, আগে পুরনো বাকি কাটবে, বাকিটা এই বিলে।</p><label><span>জমা/অগ্রিম কোন মাধ্যমে :</span>${metSel(d.advm||'cash',"DRB.advm=this.value")}</label>`}
   <div class="sum" id="bsum"></div><p class="msg" id="bm"></p><div class="btns"><button class="btn" onclick="saveB()">${d.no?'আপডেট করুন':'বিল সংরক্ষণ'}</button><button class="btn o" onclick="resetB();render()">বাতিল</button></div></div></div><div class="pn"><div class="paper" id="np"></div></div></div>`;
 }
 function takePay(no){
