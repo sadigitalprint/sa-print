@@ -1892,7 +1892,7 @@ function syTry(){
   clearTimeout(SY.ta);
   if(!SY.ready)return;
   if(syBusy()){SY.ta=setTimeout(syTry,600);return}
-  let ch=false;
+  let ch=false,dirty=false;
   syUnits().forEach(u=>{
     const A=SY.docs[u.p?'priv':'pub']||{},c0=A['k_'+u.id+'_0'];
     if(!c0)return;
@@ -1902,8 +1902,14 @@ function syTry(){
     SY.CN[u.id]=n;
     if(s===SY.W[u.id])return;
     let v;try{v=JSON.parse(s)}catch(e){return}
+    if(SY.W[u.id]!==undefined){
+      /* আমার এমন পরিবর্তন আছে যা এখনো সার্ভারে যায়নি: সার্ভারের তথ্য দিয়ে ঢেকে না দিয়ে আগে মিলিয়ে সেভ হবে */
+      let cur=null;try{cur=JSON.stringify(u.get())}catch(e){}
+      if(cur!==null&&cur!==SY.W[u.id]){dirty=true;return}
+    }
     if(u.id==='cash'||u.id==='cashP'||u.id==='seq'||u.id==='seqP'||syOK(u.id,v)){u.set(v);SY.W[u.id]=s;ch=true}
   });
+  if(dirty)SCHED();
   if(ch){lsSave();syRender()}
 }
 function syRender(){
@@ -1911,7 +1917,115 @@ function syRender(){
   if(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&$('#main').contains(a))return;
   render();
 }
-async function syWrite(u,s){
+/*MERGE-BEGIN*/
+/* একসাথে দুজন লিখলে কারও এন্ট্রি যেন না হারায়: সেভের সময় সার্ভারের সর্বশেষ তথ্যের সাথে "তিন-দিকের মিলিয়ে" নেওয়া হয়।
+   base = শেষবার যা সার্ভারে দেখেছি, mine = আমার এখনকার তথ্য, remote = সার্ভারে এখন যা আছে। */
+const SYSEQ={orders:'oseq',dels:'dseq',custs:'cseq',pays:'pseq',sups:'sseq',purs:'puseq',spays:'spseq',uses:'useq',opens:'opseq',cash:'kseq',dues:'duseq',rec:'recseq',workers:'wkseq',piece:'pcseq',adv:'advseq',wbon:'wbseq'};
+const SYREF={
+  orders:{id:[['dels','oid'],['uses','oid'],['chals','lines.oid']]},
+  dels:{id:[['chals','lines.did']]},
+  bills:{no:[['pays','bill'],['pays','at'],['chals','bill']]},
+  chals:{no:[['dels','ch'],['bills','items.cno']]},
+  quotes:{no:[['orders','qref']]},
+  cash:{id:[['adv','cid']]},
+  cashP:{id:[['adv','cid']]},
+  dues:{id:[['cash','due']]},
+  rec:{id:[['cash','rec']]},
+  workers:{id:[['cash','worker'],['adv','worker'],['piece','worker'],['wbon','worker']]}
+};
+const syJ=x=>JSON.stringify(x);
+const syIsObj=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
+function syKey(x){
+  if(syIsObj(x)){if(x.id!=null)return 'i'+x.id;if(x.no!=null)return 'n'+x.no;return null}
+  if(x==null||typeof x==='object')return null;
+  return 'p'+typeof x+':'+x;
+}
+function syKeyed(a){
+  if(!Array.isArray(a))return false;
+  const s=new Set();
+  for(const x of a){const k=syKey(x);if(k===null||s.has(k))return false;s.add(k)}
+  return true;
+}
+function syTch(ctx,x){if(x!==null&&typeof x==='object')ctx.touched.add(x)}
+function syMark(b,m,ctx){
+  if(!Array.isArray(m))return;
+  const kb=new Map();if(Array.isArray(b))b.forEach(x=>{const k=syKey(x);if(k!==null)kb.set(k,syJ(x))});
+  m.forEach(x=>{if(x!==null&&typeof x==='object'){const k=syKey(x);if(k===null||kb.get(k)!==syJ(x))ctx.touched.add(x)}});
+}
+function syCtx(){return {rk:[],touched:new WeakSet(),lww:[]}}
+function syMergeArr(b,m,r,ctx,hint){
+  if(!(syKeyed(b)&&syKeyed(m)&&syKeyed(r))){ctx.lww.push(hint||'');return syJ(m)===syJ(b)?r:m}
+  const kb=new Map(b.map(x=>[syKey(x),x])),km=new Map(m.map(x=>[syKey(x),x])),kr=new Map(r.map(x=>[syKey(x),x]));
+  const out=r.map(x=>({k:syKey(x),x}));
+  const pos=new Map();out.forEach((o,i)=>pos.set(o.k,i));
+  const gone=new Set(),adds=[];
+  kb.forEach((bi,k)=>{
+    const mi=km.get(k),ri=kr.get(k);
+    if(mi===undefined){ if(ri!==undefined&&syJ(ri)===syJ(bi))gone.add(k); return }
+    if(syJ(mi)===syJ(bi))return;
+    if(ri===undefined){adds.push({k,x:mi,idx:m.indexOf(mi)});syTch(ctx,mi);return}
+    if(syJ(ri)===syJ(bi)){out[pos.get(k)].x=mi;syTch(ctx,mi);return}
+    if(syJ(ri)===syJ(mi))return;
+    const mg=syMergeVal(bi,mi,ri,ctx,null);out[pos.get(k)].x=mg;if(mg&&typeof mg==='object')syTch(ctx,mg);
+  });
+  let mx={};
+  const bump=(f,v)=>{if(typeof v==='number'&&isFinite(v)&&!(f in mx&&mx[f]>=v))mx[f]=v};
+  [b,m,r].forEach(a=>a.forEach(x=>{if(syIsObj(x)){bump('id',x.id);bump('no',x.no)}}));
+  const firstBase=m.findIndex(x=>kb.has(syKey(x)));
+  m.forEach((x,i)=>{
+    const k=syKey(x);if(kb.has(k))return;
+    if(kr.has(k)){
+      if(syJ(kr.get(k))===syJ(x))return;
+      const f=x.id!=null?'id':'no',nw=(f in mx?mx[f]:0)+1,nx=Object.assign({},x);nx[f]=nw;mx[f]=nw;
+      ctx.rk.push({unit:hint,field:f,old:x[f],nw});syTch(ctx,nx);adds.push({k:syKey(nx),x:nx,idx:i});return;
+    }
+    syTch(ctx,x);adds.push({k,x,idx:i});
+  });
+  const res=out.filter(o=>!gone.has(o.k)).map(o=>o.x);
+  const before=adds.filter(a=>firstBase<0||a.idx<firstBase).sort((a,c)=>a.idx-c.idx).map(a=>a.x),after=adds.filter(a=>!(firstBase<0||a.idx<firstBase)).sort((a,c)=>a.idx-c.idx).map(a=>a.x);
+  return [...before,...res,...after];
+}
+function syMergeVal(b,m,r,ctx,hint){
+  if(syJ(m)===syJ(b))return r;
+  if(syJ(r)===syJ(b)){syMark(b,m,ctx);return m}
+  if(syJ(m)===syJ(r))return m;
+  if(Array.isArray(m)&&Array.isArray(r))return syMergeArr(Array.isArray(b)?b:[],m,r,ctx,hint);
+  if(syIsObj(m)&&syIsObj(r)){
+    const bb=syIsObj(b)?b:{},o={};
+    new Set([...Object.keys(bb),...Object.keys(m),...Object.keys(r)]).forEach(k=>{const v=syMergeVal(bb[k],m[k],r[k],ctx,k);if(v!==undefined)o[k]=v});
+    return o;
+  }
+  if(typeof m==='number'&&typeof r==='number'&&/^(next[A-Z]|.*seq)$/i.test(hint||''))return Math.max(m,r);
+  return m;
+}
+function syFixRef(it,path,old,nw){
+  const f=path.split('.');
+  const go=(o,i)=>{
+    if(o==null)return;
+    if(Array.isArray(o)){o.forEach(x=>go(x,i));return}
+    if(typeof o!=='object')return;
+    if(i===f.length-1){if(o[f[i]]!=null&&String(o[f[i]])===String(old))o[f[i]]=nw;return}
+    go(o[f[i]],i+1);
+  };
+  go(it,0);
+}
+/* res = {unitId: mergedValue}; নম্বর বদলাতে হলে সংশ্লিষ্ট জায়গার রেফারেন্স ঠিক করে, আর কাউন্টার (seq) এগিয়ে দেয় */
+function syFinish(res,ctx){
+  ctx.rk.forEach(e=>{
+    const refs=(SYREF[e.unit]||{})[e.field]||[];
+    refs.forEach(([u,path])=>{const arr=res[u];if(!Array.isArray(arr))return;arr.forEach(it=>{if(ctx.touched.has(it))syFixRef(it,path,e.old,e.nw)})});
+  });
+  Object.keys(SYSEQ).forEach(u=>{
+    const arr=res[u];if(!Array.isArray(arr))return;
+    const key=SYSEQ[u],home=PSEQ.includes(key)?'seqP':'seq',so=res[home];if(!syIsObj(so))return;
+    let mx=0;[arr,u==='cash'&&Array.isArray(res.cashP)?res.cashP:[]].forEach(L=>L.forEach(x=>{if(syIsObj(x)&&typeof x.id==='number'&&x.id>mx)mx=x.id}));
+    if(!(+so[key]>mx))so[key]=mx+1;
+  });
+  return res;
+}
+/*MERGE-END*/
+
+async function syWriteLegacy(u,s){
   const col=u.p?'priv':'pub',db=SY.db,parts=[];
   for(let i=0;i<s.length;i+=60000)parts.push(s.slice(i,i+60000));
   if(!parts.length)parts.push('');
@@ -1922,17 +2036,91 @@ async function syWrite(u,s){
   const old=SY.W[u.id];SY.W[u.id]=s;
   if(old!==undefined&&u.id!=='seq'&&u.id!=='seqP'&&u.id!=='meta')syLog(u.id,old,s,u.p);
 }
+/* একসাথে কয়েকটা ইউনিট এক লেনদেনে (transaction) লেখা: পড়া → মেলানো → লেখা, সব একসাথে হয় বা কিছুই হয় না */
+async function syCommit(batch){
+  const db=SY.db;
+  if(typeof db.runTransaction!=='function'||batch.reduce((n,x)=>n+x.s.length,0)>2500000){for(const x of batch)await syWriteLegacy(x.u,x.s);return}
+  let R;
+  try{
+    R=await db.runTransaction(async tx=>{
+      const rd=[];
+      for(const it of batch){
+        const col=it.u.p?'priv':'pub',d0=await tx.get(db.doc(col+'/k_'+it.u.id+'_0'));
+        let rs=null,n=0;
+        if(d0.exists){
+          const c0=d0.data();n=+c0.n||1;const g=c0.g;let s=c0.s||'',ok=true;
+          for(let i=1;i<n;i++){const di=await tx.get(db.doc(col+'/k_'+it.u.id+'_'+i));if(!di.exists||di.data().g!==g){ok=false;break}s+=di.data().s||''}
+          if(ok)rs=s;
+        }
+        rd.push({it,col,n,rs});
+      }
+      const ctx=syCtx(),res={},str={};
+      try{
+        rd.forEach(x=>{
+          const id=x.it.u.id,w=SY.W[id];
+          if(x.rs===null||w===undefined||x.rs===w){const mi=JSON.parse(x.it.s);syMark(w===undefined?[]:JSON.parse(w),mi,ctx);res[id]=mi;return}
+          res[id]=syMergeVal(JSON.parse(w),JSON.parse(x.it.s),JSON.parse(x.rs),ctx,id);
+        });
+        syFinish(res,ctx);
+        rd.forEach(x=>{str[x.it.u.id]=JSON.stringify(res[x.it.u.id])});
+      }catch(e){const er=new Error('MERGEFAIL '+((e&&e.message)||e));er.mergeFail=true;throw er}
+      rd.forEach(x=>{
+        const s=str[x.it.u.id],parts=[];
+        for(let i=0;i<s.length;i+=60000)parts.push(s.slice(i,i+60000));
+        if(!parts.length)parts.push('');
+        const g=Math.random().toString(36).slice(2,8),n=parts.length;
+        for(let i=n-1;i>=0;i--)tx.set(db.doc(x.col+'/k_'+x.it.u.id+'_'+i),{g,n,i,s:parts[i]});
+        for(let i=n;i<Math.max(x.n,SY.CN[x.it.u.id]||0);i++)tx.delete(db.doc(x.col+'/k_'+x.it.u.id+'_'+i));
+        x.np=n;
+      });
+      return {rd,str,res,ctx};
+    });
+  }catch(e){
+    if(e&&e.mergeFail){try{syEv('মেলানোয় সমস্যা, সরাসরি সেভ: '+String(e.message).slice(0,100))}catch(x){}for(const x of batch)await syWriteLegacy(x.u,x.s);return}
+    throw e;
+  }
+  let changed=false,again=false;
+  R.rd.forEach(x=>{
+    const u=x.it.u,id=u.id,written=R.str[id];
+    SY.CN[id]=x.np;
+    if(x.rs!==null&&id!=='seq'&&id!=='seqP'&&id!=='meta')syLog(id,x.rs,written,u.p);
+    else if(x.rs===null&&SY.W[id]!==undefined&&id!=='seq'&&id!=='seqP'&&id!=='meta')syLog(id,SY.W[id],written,u.p);
+    SY.W[id]=written;
+    let cur;try{cur=JSON.stringify(u.get())}catch(e){cur=x.it.s}
+    if(cur===x.it.s){
+      if(written!==x.it.s){u.set(JSON.parse(written));changed=true}
+    }else{
+      const c2=syCtx();
+      try{u.set(syMergeVal(JSON.parse(x.it.s),JSON.parse(cur),JSON.parse(written),c2,id));changed=true;again=true}catch(e){again=true}
+    }
+  });
+  if(R.ctx.rk.length){
+    const m=R.ctx.rk.map(e=>(({orders:'অর্ডার',dels:'ডেলিভারি',bills:'বিল',chals:'চালান',quotes:'কোটেশন',pays:'জমা',cash:'ক্যাশ',custs:'কাস্টমার'})[e.unit]||e.unit)+' নং '+e.old+' → '+e.nw).join(', ');
+    SY.note='একই সময়ে আরেকজনও একই নম্বরে এন্ট্রি দেওয়ায় আপনারটার নম্বর বদলে গেছে ('+m+')। এন্ট্রিটা একবার দেখে নিন।';
+    syEv('নম্বর বদলেছে (একসাথে এন্ট্রি): '+m);changed=true;
+  }
+  if(changed){lsSave();syRender()}
+  if(again)SCHED();
+}
 function syFlush(){
   SY.tm=null;
   if(!SY.ready||!SY.db)return;
+  const batch=[];
   syUnits().forEach(u=>{
     let s;try{s=JSON.stringify(u.get())}catch(e){return}
-    if(s===SY.W[u.id])return;
-    SY.pc[u.id]=(SY.pc[u.id]||0)+1;
-    SY.q=SY.q.then(()=>syWrite(u,s)).then(()=>{SY.err=''}).catch(e=>{
-      SY.err='ডাটাবেসে সেভ হয়নি ('+((e&&e.message)||'অনুমতি নেই?')+') — ইন্টারনেট দেখুন, না হলে মালিককে জানান।';syBanner();
-    }).finally(()=>{SY.pc[u.id]--;SY.lw=Date.now()});
+    if(s!==SY.W[u.id])batch.push({u,s});
   });
+  if(batch.length){
+    /* নম্বর-গোনার (seq) ইউনিট সবসময় সাথে যায়, যাতে নম্বর বদলালে কাউন্টারও ঠিক থাকে */
+    syUnits().forEach(u=>{
+      if((u.id==='seq'||u.id==='seqP')&&!batch.some(x=>x.u.id===u.id)){let s;try{s=JSON.stringify(u.get())}catch(e){return}batch.push({u,s})}
+    });
+    batch.forEach(x=>{SY.pc[x.u.id]=(SY.pc[x.u.id]||0)+1});
+    SY.q=SY.q.then(()=>syCommit(batch)).then(()=>{SY.err='';SY.rt=0;if(SY.hadErr){SY.hadErr=false;syRender()}}).catch(e=>{
+      SY.err='ডাটাবেসে সেভ হয়নি ('+((e&&e.message)||'অনুমতি নেই?')+') — ইন্টারনেট দেখুন, না হলে মালিককে জানান।';SY.hadErr=true;syBanner();
+      if(!(e&&e.code==='permission-denied')){SY.rt=Math.min((SY.rt||2500)*2,60000);clearTimeout(SY.rtm);SY.rtm=setTimeout(()=>{if(SY.ready&&!SY.tm)syFlush()},SY.rt)}
+    }).finally(()=>{batch.forEach(x=>{SY.pc[x.u.id]--});SY.lw=Date.now()});
+  }
   if(SY.needMeta){SY.needMeta=false;SY.q=SY.q.then(()=>SY.db.doc('pub/_meta').set({t:Date.now(),init:true})).catch(()=>{})}
 }
 function syBrief(x){
@@ -1966,6 +2154,7 @@ function sysB(){
   let h='';
   if(SY.mode==='local'&&SY.has)h+=`<div class="sum" style="border:1px solid var(--warn)">⚠ শেয়ার্ড ডাটাবেস পাওয়া যায়নি — তথ্য এখন শুধু এই ডিভাইসে সেভ হচ্ছে, অন্যজন দেখতে পাবেন না।</div>`;
   if(SY.err)h+=`<div class="sum" style="border:1px solid var(--warn)">⚠ ${esc(SY.err)}</div>`;
+  if(SY.note)h+=`<div class="sum" style="border:1px solid var(--mid)">ℹ ${esc(SY.note)} <button class="btn s o" onclick="SY.note='';render()">ঠিক আছে</button></div>`;
   if(SY.mode==='sync'&&SY.canW===false)h+=`<div class="sum" style="border:1px solid var(--warn)">⚠ আপনার লেখার অনুমতি নেই। মালিককে বলুন Share মেনুতে আপনাকে "Contributor" করতে।</div>`;
   if(FULL&&SY.mode==='sync'&&(D.orders.length+D.purs.length+D.custs.length)>0){
     const lb=D.meta&&D.meta.lastBackup,dy=lb?Math.floor((Date.now()-new Date(lb).getTime())/864e5):null;let sk=false;try{sk=sessionStorage.getItem('sa-bk-skip')===today()}catch(e){}
@@ -2107,6 +2296,16 @@ function copyTxt(id){
   const done=()=>{const m=$('#cpm');if(m)m.textContent='কপি হয়েছে — এখন হোয়াটসঅ্যাপ/মেসেজে পেস্ট করুন।'};
   try{navigator.clipboard.writeText(e.value).then(done,()=>{try{document.execCommand('copy');done()}catch(x){}})}catch(x){try{document.execCommand('copy');done()}catch(y){}}
 }
+/* ফোন নম্বর থেকে হোয়াটসঅ্যাপের নম্বর (৮৮০১XXXXXXXXX); বাংলা অঙ্ক, ড্যাশ, স্পেস সামলায় */
+function waPh(s){
+  const e=String(s||'').replace(/[০-৯]/g,c=>'০১২৩৪৫৬৭৮৯'.indexOf(c)).replace(/[\s\-().]/g,''),m=e.match(/(?:\+?88)?0?(1[3-9]\d{8})/);
+  return m?'880'+m[1]:'';
+}
+function waSend(){
+  const x=collData().find(y=>y.n===CMN);if(!x)return;
+  const ph=waPh(x.phone),e=$('#cmsg');if(!ph||!e)return;
+  window.open('https://wa.me/'+ph+'?text='+encodeURIComponent(e.value),'_blank','noopener');
+}
 function collView(){
   const L=collData(),B=[[0,29,'০–২৯ দিন'],[30,59,'৩০–৫৯ দিন'],[60,89,'৬০–৮৯ দিন'],[90,9999,'৯০+ দিন']],tot=sm(L,x=>x.due);
   const sel=L.find(x=>x.n===CMN);
@@ -2114,7 +2313,7 @@ function collView(){
   ${sel?`<div class="card"><div class="bar"><h2>বার্তা — ${esc(sel.n)}</h2><button class="btn s o" onclick="CMN=null;render()">বন্ধ</button></div>
   <div class="btns"><button class="btn s ${CMT==='soft'?'':'o'}" onclick="CMT='soft';render()">নরম তাগাদা</button><button class="btn s ${CMT==='firm'?'':'o'}" onclick="CMT='firm';render()">জরুরি তাগাদা</button></div>
   <textarea id="cmsg" rows="9" style="width:100%;margin-top:8px">${esc(collMsg(sel,CMT))}</textarea>
-  <div class="btns"><button class="btn g" onclick="copyTxt('cmsg')">কপি করুন</button></div><p class="msg" id="cpm" style="color:var(--ok)"></p>${sel.phone?`<p class="note">ফোন: <b>${esc(sel.phone)}</b></p>`:'<p class="note">এই কাস্টমারের ফোন নম্বর লেখা নেই (কাস্টমার লিস্ট থেকে যোগ করুন)।</p>'}</div>`:''}
+  <div class="btns"><button class="btn g" onclick="copyTxt('cmsg')">কপি করুন</button>${waPh(sel.phone)?` <button class="btn" onclick="waSend()">WhatsApp-এ পাঠান</button> <a class="btn o" href="tel:+${waPh(sel.phone)}">কল করুন</a>`:''}</div><p class="msg" id="cpm" style="color:var(--ok)"></p>${sel.phone?`<p class="note">ফোন: <b>${esc(sel.phone)}</b></p>`:'<p class="note">এই কাস্টমারের ফোন নম্বর লেখা নেই (কাস্টমার লিস্ট থেকে যোগ করুন)।</p>'}</div>`:''}
   <div class="card tw"><h2>কাকে আগে ফোন করবেন</h2><p class="note">সবচেয়ে পুরনো বকেয়া আগে, তারপর বেশি টাকা। মোট বকেয়া: <b>${tk(tot)}</b></p>
   ${L.length?`<table><tr><th>#</th><th>পার্টি</th><th>বকেয়া</th><th>সবচেয়ে পুরনো</th><th>শেষ জমা</th><th>ফোন</th><th></th></tr>${L.map((x,i)=>`<tr><td>${i+1}</td><td><b>${esc(x.n)}</b></td><td><b class="due">${tk(x.due)}</b></td><td><span class="chip ${x.age>=90?'r':x.age>=30?'p':''}">${x.age>=999?'পুরনো খাতা':x.age+' দিন'}</span></td><td>${x.last?fdt(x.last)+' ('+tk(x.lastAmt)+')':'কখনো না'}</td><td>${esc(x.phone||'—')}</td><td><button class="btn s g" onclick="CMN='${esc(x.n).replace(/'/g,"\\'")}';render();window.scrollTo(0,0)">বার্তা</button></td></tr>`).join('')}</table>`:'<p class="empty">কোনো বকেয়া নেই।</p>'}</div>`;
 }
